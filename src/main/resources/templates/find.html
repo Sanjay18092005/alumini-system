@@ -1,0 +1,223 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Alumni List — Search</title>
+  <style>
+    :root{
+      --bg:#192e43;
+      --card:#dad9e4;
+      --accent:#d0d4d9;
+      --muted:#9ca3af;
+      --shadow:0 6px 18px rgba(14,30,37,0.06);
+      font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{
+      margin:0;
+      background:var(--bg);
+      color:#111827;
+      -webkit-font-smoothing:antialiased;
+      padding:28px;
+    }
+    .container{ max-width:980px; margin:0 auto; }
+    header{ display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:18px; }
+    h1{ font-size:20px; margin:0; color:white; }
+    .search-wrap{ display:flex; gap:12px; align-items:center; width:100%; }
+    .search { flex:1; background:var(--card); border:1px solid #9da2a6; padding:10px 14px; border-radius:10px; box-shadow:var(--shadow); display:flex; gap:8px; align-items:center; }
+    .search input{ border:0; outline:0; width:100%; font-size:15px; background:none; }
+    .controls{ display:flex; gap:8px; align-items:center; }
+    .btn { background:var(--accent); color:#111827; border:0; padding:8px 12px; border-radius:8px; cursor:pointer; font-weight:600; box-shadow:var(--shadow); }
+    .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
+    .card{ background:var(--card); border-radius:12px; padding:14px; box-shadow:var(--shadow); border:1px solid #eef2f6; display:flex; flex-direction:column; justify-content:space-between; min-height:140px; position:relative; }
+    .card-top{ flex:1; }
+    .card h3{ margin:0 0 6px 0; font-size:16px; color:#111827; }
+    .meta{ font-size:13px; color:var(--muted); margin-bottom:8px; }
+    .chat-btn{
+      margin-top:10px;
+      background:#0077ff;
+      color:white;
+      padding:6px 10px;
+      font-size:13px;
+      border:none;
+      border-radius:6px;
+      cursor:pointer;
+      text-align:right;
+      align-self:flex-end;
+    }
+    .chat-btn:hover{ opacity:0.95; }
+    .empty { text-align:center; padding:30px; color:var(--muted); background:rgba(255,255,255,0.1); border-radius:10px; box-shadow:var(--shadow); margin-top:16px; }
+    #status { margin-bottom:10px; color:white; }
+    @media (max-width:480px){ header{ flex-direction:column; align-items:stretch; gap:12px; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Alumni Directory</h1>
+      <div class="search-wrap">
+        <div class="search" role="search" aria-label="Search alumni">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M21 21l-4.35-4.35" stroke="#9AA7B2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="11" cy="11" r="6" stroke="#9AA7B2" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <input id="searchInput" type="search" placeholder="Search by name, email, batch, company or job role..." autocomplete="off" />
+        </div>
+        <div class="controls">
+          <button id="clearBtn" class="btn" title="Clear search">Clear</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div id="status" class="meta" aria-live="polite">Loading...</div>
+      <section id="list" class="list" aria-live="polite"></section>
+      <div id="empty" class="empty" style="display:none;">No results found.</div>
+    </main>
+  </div>
+
+<script>
+  // API endpoint — keep as your backend or sample local JSON
+  const API_URL = "http://localhost:8080/alumini/list";
+
+  let allData = [];               // stores fetched data
+  const searchInput = document.getElementById("searchInput");
+  const listEl = document.getElementById("list");
+  const statusEl = document.getElementById("status");
+  const emptyEl = document.getElementById("empty");
+  const clearBtn = document.getElementById("clearBtn");
+
+  // debounce helper
+  function debounce(fn, wait = 300) {
+    let t;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), wait);
+    };
+  }
+
+  // fetch all alumni from API
+  async function fetchAll() {
+    statusEl.textContent = "Loading...";
+    try {
+      const res = await fetch(API_URL);
+      if (!res.ok) throw new Error("Network response not OK: " + res.status);
+      const data = await res.json();
+      allData = Array.isArray(data) ? data : [];
+    } catch (err) {
+      console.error(err);
+      // fallback: empty array (you can seed demo data here if desired)
+      allData = [];
+      statusEl.textContent = "Unable to fetch data. Make sure backend is running and CORS is enabled.";
+      renderList([]); // show empty state
+      return;
+    }
+
+    renderList(allData);
+    statusEl.textContent = `Showing ${allData.length} record${allData.length === 1 ? "" : "s"}.`;
+  }
+
+  // escape HTML
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  // render a list of items
+  function renderList(items) {
+    listEl.innerHTML = "";
+    if (!items || items.length === 0) {
+      emptyEl.style.display = "block";
+      statusEl.textContent = `Found 0 results.`;
+      return;
+    }
+    emptyEl.style.display = "none";
+
+    items.forEach(item => {
+      const id = item.id !== undefined && item.id !== null ? String(item.id) : "";
+      const name = item.name || item.fullName || "Unknown";
+      const email = item.email || "-";
+      const batch = item.batch || item.year || "-";
+      const company = item.company || item.organization || "-";
+      const job = item.jobRole || item.designation || item.position || "-";
+
+      const card = document.createElement("article");
+      card.className = "card";
+
+      // Use backticks for template literal (must be backticks)
+      card.innerHTML = `
+        <div class="card-top">
+          <h3>${escapeHtml(name)}</h3>
+          <div class="meta">Email: ${escapeHtml(email)} • Batch: ${escapeHtml(batch)}</div>
+          <div class="meta">Company: ${escapeHtml(company)} • Role: ${escapeHtml(job)}</div>
+        </div>
+        <button class="chat-btn" onclick="goToChat('${encodeURIComponent(id)}','${encodeURIComponent(name)}')">Chat 💬</button>
+      `;
+
+      listEl.appendChild(card);
+    });
+
+    statusEl.textContent = `Showing ${items.length} result${items.length === 1 ? "" : "s"}.`;
+  }
+
+  // navigation to chat page with query params
+  function goToChat(idEncoded, nameEncoded) {
+    // decode in case you want to use them client-side; we keep encoded for safety in URL
+    const id = decodeURIComponent(idEncoded || "");
+    const name = decodeURIComponent(nameEncoded || "");
+    // leave page column empty as you requested — pass id and name in query
+    window.location.href = `chat.html?user=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
+  }
+
+  // perform search over fields (defensive checks)
+  function performSearch(query) {
+    const q = (query || "").toString().trim().toLowerCase();
+    if (!q) {
+      renderList(allData);
+      statusEl.textContent = `Showing ${allData.length} record${allData.length === 1 ? "" : "s"}.`;
+      return;
+    }
+
+    const filtered = allData.filter(it => {
+      const name = (it?.name || it?.fullName || "").toString().toLowerCase();
+      const email = (it?.email || "").toString().toLowerCase();
+      const batch = (it?.batch || it?.year || "").toString().toLowerCase();
+      const company = (it?.company || it?.organization || "").toString().toLowerCase();
+      const job = (it?.jobRole || it?.designation || it?.position || "").toString().toLowerCase();
+
+      return (
+        name.includes(q) ||
+        email.includes(q) ||
+        batch.includes(q) ||
+        company.includes(q) ||
+        job.includes(q)
+      );
+    });
+
+    renderList(filtered);
+    statusEl.textContent = `Found ${filtered.length} result${filtered.length === 1 ? "" : "s"} for "${q}".`;
+  }
+
+  // wire up input with debounce and clear button
+  const debouncedInputHandler = debounce((e) => performSearch(e.target.value), 250);
+  searchInput.addEventListener("input", debouncedInputHandler);
+
+  clearBtn.addEventListener("click", () => {
+    searchInput.value = "";
+    searchInput.focus();
+    performSearch("");
+  });
+
+  // expose goToChat to global (onclick uses it)
+  window.goToChat = goToChat;
+
+  // kick off fetch on load
+  window.addEventListener("load", fetchAll);
+</script>
+</body>
+</html>
